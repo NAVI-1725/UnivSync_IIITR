@@ -105,13 +105,12 @@ export const UserManagement = () => {
       const email = generateEmail(generatedId);
       const password = formData.password || generatedId;
 
-      // Use signUp instead of admin.createUser to trigger our trigger properly
-      const { data: authData, error: authError } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          emailRedirectTo: `${window.location.origin}/`,
-          data: {
+      // Use edge function to create user without auto-login
+      const { data: createUserData, error: authError } = await supabase.functions.invoke('create-user', {
+        body: {
+          email,
+          password,
+          userData: {
             user_id_custom: generatedId,
             full_name: formData.full_name,
             role,
@@ -123,6 +122,8 @@ export const UserManagement = () => {
       });
 
       if (authError) throw authError;
+
+      const authData = createUserData?.user;
 
       // Send credentials email
       try {

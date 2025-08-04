@@ -88,13 +88,12 @@ const UserManagement = () => {
 
       if (generatedId.error) throw generatedId.error;
 
-      // Use signUp to properly trigger the handle_new_user function
-      const { data: authData, error: authError } = await supabase.auth.signUp({
-        email: newUser.email,
-        password: 'TempPass@123', // Temporary password
-        options: {
-          emailRedirectTo: `${window.location.origin}/`,
-          data: {
+      // Use edge function to create user without auto-login
+      const { data: createUserData, error: authError } = await supabase.functions.invoke('create-user', {
+        body: {
+          email: newUser.email,
+          password: 'TempPass@123',
+          userData: {
             user_id_custom: generatedId.data,
             full_name: newUser.full_name,
             role: newUser.role,
@@ -106,6 +105,8 @@ const UserManagement = () => {
       });
 
       if (authError) throw authError;
+
+      const authData = createUserData?.user;
 
       toast({
         title: 'Success',

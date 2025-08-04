@@ -44,10 +44,50 @@ const LeaveReview = () => {
 
   const fetchLeaveRequests = async () => {
     try {
-      // Fetch leave requests
+      // First, get the faculty advisor assignments for this faculty
+      const { data: assignments, error: assignmentError } = await supabase
+        .from('faculty_advisor_assignments')
+        .select('branch, joining_year')
+        .eq('faculty_id', user?.id)
+        .eq('is_active', true);
+
+      if (assignmentError) throw assignmentError;
+
+      if (!assignments || assignments.length === 0) {
+        // No assignments - no students to view
+        setLeaveRequests([]);
+        setLoading(false);
+        return;
+      }
+
+      // Get student IDs for assigned batches
+      const studentQueries = assignments.map(assignment => 
+        supabase
+          .from('profiles')
+          .select('id')
+          .eq('role', 'student')
+          .eq('branch', assignment.branch as any)
+          .eq('joining_year', assignment.joining_year)
+          .eq('is_alumni', false)
+      );
+
+      const studentResults = await Promise.all(studentQueries);
+      const assignedStudentIds = studentResults
+        .flatMap(result => result.data || [])
+        .map(student => student.id);
+
+      if (assignedStudentIds.length === 0) {
+        // No students assigned
+        setLeaveRequests([]);
+        setLoading(false);
+        return;
+      }
+
+      // Fetch leave requests only for assigned students
       const { data: leaveRequestsData, error: leaveError } = await supabase
         .from('leave_requests')
         .select('*')
+        .in('user_id', assignedStudentIds)
         .eq('status', 'pending')
         .order('created_at', { ascending: false });
 

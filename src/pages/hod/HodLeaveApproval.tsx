@@ -85,12 +85,12 @@ const HodLeaveApproval = () => {
 
     setLoading(true);
     try {
-      // HOD can see all requests from their department/branch that need HOD approval
+      // HOD can see requests from their department that need HOD approval or have been processed
       const { data, error } = await supabase
         .from('leave_requests')
         .select(`
           *,
-          profiles!leave_requests_user_id_fkey (
+          profiles!inner (
             full_name,
             user_id_custom,
             branch,
@@ -113,7 +113,6 @@ const HodLeaveApproval = () => {
             )
           )
         `)
-        .in('current_approver_role', ['faculty', 'hod']) // Filter requests that need or have had HOD review
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -121,17 +120,20 @@ const HodLeaveApproval = () => {
       const requests = (data || []) as any[];
       setLeaveRequests(requests);
 
-      // Calculate stats
+      // Calculate stats - filter only requests from user's department
       const hodRequests = requests.filter(r => 
-        r.status === 'faculty_approved' || 
-        r.status === 'hod_approved' || 
-        r.status === 'approved' || 
-        r.status === 'rejected'
+        r.profiles?.branch === userProfile?.branch
       );
 
       setStats({
-        pending: hodRequests.filter(r => r.status === 'faculty_approved').length,
-        approved: hodRequests.filter(r => r.status === 'hod_approved' || r.status === 'approved').length,
+        pending: hodRequests.filter(r => 
+          (r.status === 'pending' && r.current_approver_role === 'hod') || 
+          r.status === 'faculty_approved'
+        ).length,
+        approved: hodRequests.filter(r => 
+          r.status === 'hod_approved' || 
+          r.status === 'approved'
+        ).length,
         rejected: hodRequests.filter(r => r.status === 'rejected').length,
         total: hodRequests.length
       });
@@ -277,11 +279,18 @@ const HodLeaveApproval = () => {
     setComments('');
   };
 
-  const pendingForHOD = leaveRequests.filter(r => r.status === 'faculty_approved');
+  const pendingForHOD = leaveRequests.filter(r => 
+    r.profiles?.branch === userProfile?.branch && (
+      (r.status === 'pending' && r.current_approver_role === 'hod') || 
+      r.status === 'faculty_approved'
+    )
+  );
   const processedByHOD = leaveRequests.filter(r => 
-    r.status === 'hod_approved' || 
-    r.status === 'approved' || 
-    (r.status === 'rejected' && r.leave_request_history?.some(h => h.approved_by === user.id))
+    r.profiles?.branch === userProfile?.branch && (
+      r.status === 'hod_approved' || 
+      r.status === 'approved' || 
+      (r.status === 'rejected' && r.leave_request_history?.some(h => h.approved_by === user?.id))
+    )
   );
   const allDepartmentRequests = leaveRequests.filter(r => 
     r.profiles.branch === userProfile?.branch

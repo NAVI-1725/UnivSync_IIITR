@@ -174,26 +174,60 @@ const RegistrationSessions = () => {
 
       if (coursesError) throw coursesError;
 
-      // Notify faculty advisors about new course proposals
-      const faUsers = await supabase
-        .from('user_role_assignments')
-        .select('user_id')
-        .eq('role', 'faculty')
+      // Get faculty advisors for the target joining years
+      const { data: facultyAdvisors, error: faError } = await supabase
+        .from('faculty_advisor_assignments')
+        .select(`
+          faculty_id,
+          profiles!faculty_advisor_assignments_faculty_id_fkey(
+            id,
+            full_name,
+            email
+          )
+        `)
+        .in('joining_year', formData.target_joining_years.map(y => parseInt(y)))
         .eq('is_active', true);
 
-      if (faUsers.data) {
-        for (const faUser of faUsers.data) {
+      if (faError) {
+        console.error('Error getting faculty advisors:', faError);
+      } else if (facultyAdvisors && facultyAdvisors.length > 0) {
+        // Notify specific faculty advisors for those batches
+        for (const fa of facultyAdvisors) {
           try {
             await supabase.functions.invoke('send-course-assignment-notification', {
               body: {
-                facultyId: faUser.user_id,
+                facultyId: fa.faculty_id,
                 sessionName: formData.session_name,
                 courseCount: Object.keys(selectedCourses).length,
                 messageType: 'course_proposals_created'
               }
             });
           } catch (notificationError) {
-            console.warn('Failed to send notification:', notificationError);
+            console.warn('Failed to send notification to faculty advisor:', notificationError);
+          }
+        }
+      } else {
+        // Fallback: notify all faculty if no specific advisors found
+        const { data: allFaculty } = await supabase
+          .from('user_role_assignments')
+          .select('user_id')
+          .eq('role', 'faculty')
+          .eq('is_active', true);
+
+        if (allFaculty) {
+          for (const faculty of allFaculty) {
+            try {
+              await supabase.functions.invoke('send-course-assignment-notification', {
+                body: {
+                  facultyId: faculty.user_id,
+                  sessionName: formData.session_name,
+                  courseCount: Object.keys(selectedCourses).length,
+                  messageType: 'course_proposals_created'
+                }
+              });
+            } catch (notificationError) {
+              console.warn('Failed to send notification to faculty:', notificationError);
+            }
           }
         }
       }

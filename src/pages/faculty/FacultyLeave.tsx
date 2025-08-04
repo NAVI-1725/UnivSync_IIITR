@@ -9,10 +9,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from '@/hooks/use-toast';
-import { Calendar, Plus, FileText, Clock, CheckCircle, XCircle, Upload, AlertCircle } from 'lucide-react';
+import { Calendar, Plus, FileText, Clock, CheckCircle, XCircle, Upload, AlertCircle, Trash2 } from 'lucide-react';
 import LeaveBalanceCard from '@/components/leave/LeaveBalanceCard';
 
 interface LeaveRequest {
@@ -45,6 +46,7 @@ const FacultyLeave = () => {
   const [submitting, setSubmitting] = useState(false);
   const [leavePolicies, setLeavePolicies] = useState<LeavePolicy[]>([]);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [deletingRequest, setDeletingRequest] = useState<string | null>(null);
 
   const [newLeave, setNewLeave] = useState({
     leave_type: '',
@@ -143,6 +145,13 @@ const FacultyLeave = () => {
     setSubmitting(true);
 
     try {
+      // Get faculty profile to determine branch for routing logic
+      const { data: facultyProfile } = await supabase
+        .from('profiles')
+        .select('branch')
+        .eq('id', user?.id)
+        .single();
+
       // Validate leave request against policies and balance
       const { data: validation } = await supabase.rpc('validate_leave_request', {
         p_user_id: user?.id,
@@ -159,6 +168,12 @@ const FacultyLeave = () => {
       
       let finalStatus = 'pending';
       let leaveCategory = newLeave.leave_category;
+      let currentApproverRole = policy?.approver_role || 'hod';
+
+      // CSE Department Routing Logic: Route CS faculty requests to HOD
+      if (facultyProfile?.branch === 'cs') {
+        currentApproverRole = 'hod';
+      }
       
       // Smart Auto-Approval Logic for Extra Leave
       if (!validationResult?.valid && validationResult?.message?.includes('Insufficient leave balance')) {
@@ -187,7 +202,7 @@ const FacultyLeave = () => {
           end_date: newLeave.end_date,
           reason: newLeave.reason,
           status: finalStatus,
-          current_approver_role: (policy?.approver_role || 'hod') as any,
+          current_approver_role: currentApproverRole as any,
           document_required: policy?.requires_document || false,
           leave_category: leaveCategory
         })
@@ -279,6 +294,41 @@ const FacultyLeave = () => {
       paternity: 'Paternity Leave'
     };
     return types[type as keyof typeof types] || type;
+  };
+
+  const deleteLeaveRequest = async (requestId: string) => {
+    setDeletingRequest(requestId);
+    
+    try {
+      const { error } = await supabase
+        .from('leave_requests')
+        .delete()
+        .eq('id', requestId)
+        .eq('user_id', user?.id) // Security: Ensure user can only delete their own requests
+        .eq('status', 'pending'); // Security: Only allow deletion of pending requests
+
+      if (error) throw error;
+
+      toast({
+        title: 'Success',
+        description: 'Leave request deleted successfully',
+      });
+
+      fetchLeaveRequests();
+    } catch (error) {
+      console.error('Error deleting leave request:', error);
+      toast({
+        title: 'Error',
+        description: 'Failed to delete leave request',
+        variant: 'destructive'
+      });
+    } finally {
+      setDeletingRequest(null);
+    }
+  };
+
+  const canDeleteRequest = (request: LeaveRequest) => {
+    return request.status === 'pending';
   };
 
   return (
@@ -408,6 +458,7 @@ const FacultyLeave = () => {
                     <TableHead>Reason</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Applied Date</TableHead>
+                    <TableHead>Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -437,6 +488,45 @@ const FacultyLeave = () => {
                         <div className="text-sm text-muted-foreground">
                           {new Date(request.created_at).toLocaleDateString()}
                         </div>
+                      </TableCell>
+                      <TableCell>
+                        {canDeleteRequest(request) && (
+                          <AlertDialog>
+                            <AlertDialogTrigger asChild>
+                              <Button 
+                                variant="outline" 
+                                size="sm"
+                                className="text-destructive hover:text-destructive"
+                                disabled={deletingRequest === request.id}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>Delete Leave Request</AlertDialogTitle>
+                                <AlertDialogDescription>
+                                  Are you sure you want to delete this leave request? This action cannot be undone.
+                                  You can only delete pending requests.
+                                </AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                <AlertDialogAction
+                                  onClick={() => deleteLeaveRequest(request.id)}
+                                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                >
+                                  {deletingRequest === request.id ? 'Deleting...' : 'Delete'}
+                                </AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
+                        )}
+                        {!canDeleteRequest(request) && (
+                          <span className="text-xs text-muted-foreground">
+                            Cannot delete
+                          </span>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}

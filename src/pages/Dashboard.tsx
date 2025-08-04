@@ -98,9 +98,9 @@ const Dashboard = () => {
     }
     
     return [
-      { icon: BookOpen, label: 'Courses', href: '/courses' },
-      { icon: FileText, label: 'Leave Requests', href: '/leave' },
-      { icon: MessageSquare, label: 'Grievances', href: '/grievances' },
+      { icon: BookOpen, label: 'Courses', href: '/hod/courses' },
+      { icon: FileText, label: 'Leave Requests', href: '/hod/leave' },
+      { icon: MessageSquare, label: 'Grievances', href: '/hod/grievances' },
     ];
   };
 

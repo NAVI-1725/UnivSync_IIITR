@@ -92,16 +92,15 @@ export const AdminUserCreator = () => {
           continue;
         }
 
-        // Create user via signUp
-        const { data: authData, error: signUpError } = await supabase.auth.signUp({
-          email: user.email,
-          password: user.password,
-          options: {
-            emailRedirectTo: `${window.location.origin}/`,
-            data: {
+        // Create user via edge function
+        const { data: userData, error: signUpError } = await supabase.functions.invoke('create-user', {
+          body: {
+            email: user.email,
+            password: user.password,
+            userData: {
+              user_id_custom: user.user_id_custom,
               full_name: user.full_name,
               role: user.role,
-              user_id_custom: user.user_id_custom,
               branch: user.branch,
               year: user.year,
               gender: user.gender
@@ -110,12 +109,16 @@ export const AdminUserCreator = () => {
         });
 
         if (signUpError) {
-          console.error(`❌ SignUp failed for ${user.email}:`, signUpError);
+          console.error(`❌ User creation failed for ${user.email}:`, signUpError);
           continue;
         }
 
-        console.log(`✅ User ${user.email} created successfully`);
-        createdCount++;
+        if (userData?.success) {
+          console.log(`✅ User ${user.email} created successfully`);
+          createdCount++;
+        } else {
+          console.error(`❌ User creation failed for ${user.email}:`, userData?.error || 'Unknown error');
+        }
         
         // Wait a bit between user creations to avoid rate limiting
         await new Promise(resolve => setTimeout(resolve, 100));
